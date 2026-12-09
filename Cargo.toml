@@ -9,7 +9,7 @@ license = "MIT"
 
 [dependencies]
 dotenv = "0.15"
-elasticsearch = "8.19.0-alpha.1"
+elasticsearch = "9.1.0-alpha.1"
 #elastic-query-builder = { path="../elastic-query-builder" }
 #elastic-parser = { path="../elastic-parser" }
 elastic-query-builder = "0.1.39"
