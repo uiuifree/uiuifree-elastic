@@ -11,23 +11,20 @@ pub enum ElasticError {
 }
 
 impl ElasticError {
-    #[allow(dead_code)]
-    fn error(&self) -> Option<String> {
-        let value = self.to_owned();
-        match value {
-            ElasticError::JsonParse(e) => Some(e.to_string()),
-            ElasticError::Response(e) => Some(e.to_string()),
-            ElasticError::Connection(e) => Some(e.to_string()),
-            ElasticError::Status(_, e) => Some(e.to_string()),
-            ElasticError::Send(e) => Some(e.to_string()),
-            ElasticError::NotFound(e) => Some(e.to_string()),
+    fn error(&self) -> &str {
+        match self {
+            ElasticError::JsonParse(e)
+            | ElasticError::Response(e)
+            | ElasticError::Connection(e)
+            | ElasticError::Status(_, e)
+            | ElasticError::Send(e)
+            | ElasticError::NotFound(e) => e,
         }
     }
 }
 
 impl Display for ElasticError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let error = self.error();
-        write!(f, "{}", error.unwrap_or_default())
+        write!(f, "{}", self.error())
     }
 }

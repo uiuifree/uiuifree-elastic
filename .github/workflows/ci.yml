@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # 依存に新しく見つかった脆弱性を、push が無い週でも拾うため
+  schedule:
+    - cron: "0 0 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      # 結合テストの相手。elasticsearch クレートの版に合わせて 8.19 系を使う
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.19.25
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: -Xms1g -Xmx1g
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 30
+    env:
+      ELASTIC_HOST: http://localhost:9200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - name: フォーマット検査
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,cargo-audit
+      - name: 脆弱性のある依存の検査
+        run: cargo audit
+      # テストはカバレッジの計測と一緒に流す
+      - name: テストとカバレッジ(行 100% 必須)
+        run: cargo llvm-cov --fail-under-lines 100
