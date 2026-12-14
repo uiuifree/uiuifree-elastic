@@ -7,8 +7,11 @@ use elastic_query_builder::QueryBuilder;
 use elasticsearch::http::request::JsonBody;
 use elasticsearch::http::response::Response;
 pub use elasticsearch::http::transport::*;
-use elasticsearch::http::transport::{SingleNodeConnectionPool, Transport};
-use elasticsearch::indices::{IndicesCreateParts, IndicesDeleteParts, IndicesExistsAlias, IndicesExistsAliasParts, IndicesExistsIndexTemplate, IndicesExistsIndexTemplateParts, IndicesExistsParts, IndicesExistsTemplateParts, IndicesGetAliasParts, IndicesPutIndexTemplateParts, IndicesRefreshParts};
+use elasticsearch::indices::{
+    IndicesCreateParts, IndicesDeleteParts, IndicesExistsAliasParts,
+    IndicesExistsIndexTemplateParts, IndicesExistsParts, IndicesGetAliasParts,
+    IndicesPutIndexTemplateParts, IndicesRefreshParts,
+};
 pub use elasticsearch::Elasticsearch;
 use elasticsearch::{
     BulkParts, DeleteByQueryParts, DeleteParts, Error, GetParts, GetSourceParts, IndexParts,
@@ -19,10 +22,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::env;
 
-extern crate serde;
-// #[macro_use]
-extern crate serde_json;
-
 pub use elastic_parser;
 pub use elastic_query_builder;
 pub use elasticsearch::http::Url;
@@ -32,13 +31,10 @@ use elasticsearch::params::Refresh;
 pub fn el_client() -> Result<Elasticsearch, ElasticError> {
     dotenv().ok();
     let host = env::var("ELASTIC_HOST").unwrap_or("http://localhost:9200".to_string());
-    let transport = Transport::single_node(host.as_str());
-    // let transport = SingleNodeConnectionPool::new(Url::parse(host.as_str()).unwrap());
-
-    return match transport {
+    match Transport::single_node(host.as_str()) {
         Ok(v) => Ok(Elasticsearch::new(v)),
         Err(e) => Err(ElasticError::Connection(e.to_string())),
-    };
+    }
 }
 
 pub fn el_single_node(url: &str) -> Elasticsearch {
@@ -47,34 +43,33 @@ pub fn el_single_node(url: &str) -> Elasticsearch {
 }
 
 fn bool_to_refresh(value: bool) -> Refresh {
-    match value {
-        true => Refresh::True,
-        false => Refresh::False,
+    if value {
+        Refresh::True
+    } else {
+        Refresh::False
     }
 }
 
 async fn parse_response<T: for<'de> serde::Deserialize<'de>>(
     input: Result<Response, Error>,
 ) -> Result<T, ElasticError> {
-    if input.is_err() {
-        return Err(ElasticError::Send(input.unwrap_err().to_string()));
-    }
-    let input = input.unwrap();
+    let input = match input {
+        Ok(v) => v,
+        Err(e) => return Err(ElasticError::Send(e.to_string())),
+    };
     let status_code = input.status_code().as_u16();
     if status_code != 200 {
         let c = input.text().await;
         return Err(ElasticError::Status(status_code, c.unwrap()));
     }
-    let a = input.json::<Value>().await;
-    if a.is_err() {
-        return Err(ElasticError::JsonParse(a.err().unwrap().to_string()));
+    let v = match input.json::<Value>().await {
+        Ok(v) => v,
+        Err(e) => return Err(ElasticError::JsonParse(e.to_string())),
+    };
+    match serde_json::from_value(v.clone()) {
+        Ok(v) => Ok(v),
+        Err(_) => Err(ElasticError::JsonParse(v.to_string())),
     }
-    let v = a.unwrap();
-    let b = serde_json::from_value(v.clone());
-    if b.is_err() {
-        return Err(ElasticError::JsonParse(v.to_string()));
-    }
-    return Ok(b.unwrap());
 }
 
 pub struct ElasticApi {
@@ -85,32 +80,32 @@ impl ElasticApi {
     pub fn new(client: Elasticsearch) -> ElasticApi {
         ElasticApi { client }
     }
-    pub fn get(&self) -> GetApi {
-        GetApi::new(&self)
+    pub fn get(&self) -> GetApi<'_> {
+        GetApi::new(self)
     }
-    pub fn update(&self) -> UpdateApi {
-        UpdateApi::new(&self)
+    pub fn update(&self) -> UpdateApi<'_> {
+        UpdateApi::new(self)
     }
-    pub fn indices(&self) -> IndicesApi {
-        IndicesApi::new(&self)
+    pub fn indices(&self) -> IndicesApi<'_> {
+        IndicesApi::new(self)
     }
-    pub fn search(&self) -> SearchApi {
-        SearchApi::new(&self)
+    pub fn search(&self) -> SearchApi<'_> {
+        SearchApi::new(self)
     }
-    pub fn bulk(&self) -> BulkApi {
-        BulkApi::new(&self)
+    pub fn bulk(&self) -> BulkApi<'_> {
+        BulkApi::new(self)
     }
-    pub fn index(&self) -> IndexApi {
-        IndexApi::new(&self)
+    pub fn index(&self) -> IndexApi<'_> {
+        IndexApi::new(self)
     }
-    pub fn delete_by_query(&self) -> DeleteByQueryApi {
-        DeleteByQueryApi::new(&self)
+    pub fn delete_by_query(&self) -> DeleteByQueryApi<'_> {
+        DeleteByQueryApi::new(self)
     }
-    pub fn update_by_query(&self) -> UpdateByQuery {
-        UpdateByQuery::new(&self)
+    pub fn update_by_query(&self) -> UpdateByQuery<'_> {
+        UpdateByQuery::new(self)
     }
-    pub fn ilm(&self) -> IlmApi {
-        IlmApi::new(&self)
+    pub fn ilm(&self) -> IlmApi<'_> {
+        IlmApi::new(self)
     }
 }
 
@@ -119,7 +114,7 @@ pub struct SearchApi<'a> {
 }
 
 impl SearchApi<'_> {
-    pub fn new(api: &ElasticApi) -> SearchApi {
+    pub fn new(api: &ElasticApi) -> SearchApi<'_> {
         SearchApi { api }
     }
 }
@@ -129,7 +124,7 @@ pub struct GetApi<'a> {
 }
 
 impl GetApi<'_> {
-    pub fn new(api: &ElasticApi) -> GetApi {
+    pub fn new(api: &ElasticApi) -> GetApi<'_> {
         GetApi { api }
     }
 }
@@ -139,7 +134,7 @@ pub struct DeleteApi<'a> {
 }
 
 impl DeleteApi<'_> {
-    pub fn new(api: &ElasticApi) -> DeleteApi {
+    pub fn new(api: &ElasticApi) -> DeleteApi<'_> {
         DeleteApi { api }
     }
 }
@@ -148,16 +143,12 @@ pub struct DeleteDocResponse {}
 
 impl DeleteApi<'_> {
     pub async fn doc(&self, index: &str, id: &str) -> Result<Response, ElasticError> {
-        let res = self
-            .api
+        self.api
             .client
             .delete(DeleteParts::IndexId(index, id))
             .send()
-            .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.err().unwrap().to_string()));
-        }
-        return Ok(res.unwrap());
+            .await
+            .map_err(|e| ElasticError::Response(e.to_string()))
     }
 }
 
@@ -171,7 +162,7 @@ impl SearchApi<'_> {
         T: DeserializeOwned + 'static + Clone,
     {
         if !query_builder.get_scroll().is_empty() {
-            return match self
+            let response = match self
                 .api
                 .client
                 .search(SearchParts::Index(index))
@@ -182,22 +173,19 @@ impl SearchApi<'_> {
                 .send()
                 .await
             {
-                Ok(response) => {
-                    return match response.json::<SearchResponse<T>>().await {
-                        Ok(v) => Ok(Some(v)),
-                        Err(v) => {
-                            return Err(ElasticError::JsonParse(v.to_string()));
-                        }
-                    };
-                }
-                Err(_) => Ok(None),
+                Ok(v) => v,
+                Err(_) => return Ok(None),
+            };
+            return match response.json::<SearchResponse<T>>().await {
+                Ok(v) => Ok(Some(v)),
+                Err(e) => Err(ElasticError::JsonParse(e.to_string())),
             };
         }
 
         let res = self
             .api
             .client
-            .search(SearchParts::Index(&index))
+            .search(SearchParts::Index(index))
             .body(query_builder.build())
             .from(query_builder.get_from())
             .size(query_builder.get_size())
@@ -213,7 +201,7 @@ impl SearchApi<'_> {
     where
         T: DeserializeOwned + 'static + Clone,
     {
-        match self
+        let response = match self
             .api
             .client
             .scroll(ScrollParts::ScrollId(scroll_id))
@@ -221,15 +209,12 @@ impl SearchApi<'_> {
             .send()
             .await
         {
-            Ok(response) => {
-                return match response.json::<SearchResponse<T>>().await {
-                    Ok(v) => Ok(Some(v)),
-                    Err(v) => {
-                        return Err(ElasticError::Response(v.to_string()));
-                    }
-                };
-            }
-            Err(_) => Ok(None),
+            Ok(v) => v,
+            Err(_) => return Ok(None),
+        };
+        match response.json::<SearchResponse<T>>().await {
+            Ok(v) => Ok(Some(v)),
+            Err(e) => Err(ElasticError::Response(e.to_string())),
         }
     }
 
@@ -241,7 +226,7 @@ impl SearchApi<'_> {
     where
         T: DeserializeOwned + 'static + Clone,
     {
-        return match self
+        let response = match self
             .api
             .client
             .search(SearchParts::Index(&[index]))
@@ -250,31 +235,13 @@ impl SearchApi<'_> {
             .send()
             .await
         {
-            Ok(response) => {
-                return match response.json::<SearchResponse<T>>().await {
-                    Ok(v) => {
-                        let hits = v.hits;
-                        if hits.is_none() {
-                            return Ok(None);
-                        }
-                        let hits = hits.unwrap();
-                        let value = hits.hits;
-                        if value.is_none() {
-                            return Ok(None);
-                        }
-                        let value = value.unwrap().pop();
-                        if value.is_none() {
-                            return Ok(None);
-                        }
-                        Ok(Some(value.unwrap()))
-                    }
-                    Err(v) => {
-                        return Err(ElasticError::Response(v.to_string()));
-                    }
-                };
-            }
-            Err(_) => Ok(None),
+            Ok(v) => v,
+            Err(_) => return Ok(None),
         };
+        match response.json::<SearchResponse<T>>().await {
+            Ok(v) => Ok(v.hits.and_then(|hits| hits.hits).and_then(|mut v| v.pop())),
+            Err(e) => Err(ElasticError::Response(e.to_string())),
+        }
     }
 }
 
@@ -283,7 +250,7 @@ pub struct IndicesApi<'a> {
 }
 
 impl IndicesApi<'_> {
-    pub fn new(api: &ElasticApi) -> IndicesApi {
+    pub fn new(api: &ElasticApi) -> IndicesApi<'_> {
         IndicesApi { api }
     }
 }
@@ -358,15 +325,11 @@ impl IndicesApi<'_> {
             .exists(IndicesExistsParts::Index(&[index]))
             .send()
             .await;
-        // el_client()?.index(IndexParts::IndexId("1","1")).body()
-
-        if res.is_err() {
-            return Err(ElasticError::Connection(res.unwrap_err().to_string()));
+        match res {
+            Ok(v) if v.status_code() == 200 => Ok(()),
+            Ok(_) => Err(ElasticError::NotFound(index.to_string())),
+            Err(e) => Err(ElasticError::Connection(e.to_string())),
         }
-        if res.unwrap().status_code() != 200 {
-            return Err(ElasticError::NotFound(index.to_string()));
-        }
-        Ok(())
     }
     pub async fn refresh(&self, index: &str) -> Result<IndicesRefreshResponse, ElasticError> {
         let res = self
@@ -376,8 +339,8 @@ impl IndicesApi<'_> {
             .refresh(IndicesRefreshParts::Index(&[index]))
             .send()
             .await;
-        if res.is_err() {
-            return Err(ElasticError::Connection(res.err().unwrap().to_string()));
+        if let Err(e) = &res {
+            return Err(ElasticError::Connection(e.to_string()));
         }
 
         parse_response(res).await
@@ -386,7 +349,7 @@ impl IndicesApi<'_> {
     where
         T: Serialize,
     {
-        return match self
+        match self
             .api
             .client
             .indices()
@@ -395,18 +358,15 @@ impl IndicesApi<'_> {
             .send()
             .await
         {
-            Ok(v) => {
-                let s = v.status_code();
-                Ok(s == 200)
-            }
+            Ok(v) => Ok(v.status_code() == 200),
             Err(e) => Err(ElasticError::Send(e.to_string())),
-        };
+        }
     }
     pub async fn put_index_template<T>(&self, index: &str, json: T) -> Result<bool, ElasticError>
     where
         T: Serialize,
     {
-        return match self
+        match self
             .api
             .client
             .indices()
@@ -415,16 +375,12 @@ impl IndicesApi<'_> {
             .send()
             .await
         {
-            Ok(v) => {
-                let s = v.status_code();
-                Ok(s == 200)
-            }
+            Ok(v) => Ok(v.status_code() == 200),
             Err(e) => Err(ElasticError::Send(e.to_string())),
-        };
+        }
     }
-    pub async fn exists_index_template<T>(&self, index: &str) -> Result<bool, ElasticError>
-    {
-        return match self
+    pub async fn exists_index_template<T>(&self, index: &str) -> Result<bool, ElasticError> {
+        match self
             .api
             .client
             .indices()
@@ -432,27 +388,23 @@ impl IndicesApi<'_> {
             .send()
             .await
         {
-            Ok(v) => {
-                let s = v.status_code();
-                Ok(s == 200)
-            }
+            Ok(v) => Ok(v.status_code() == 200),
             Err(e) => Err(ElasticError::Send(e.to_string())),
-        };
+        }
     }
 
     pub async fn delete(&self, index: &str) -> Result<bool, ElasticError> {
-        let res = self
+        match self
             .api
             .client
             .indices()
             .delete(IndicesDeleteParts::Index(&[index]))
             .send()
-            .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.err().unwrap().to_string()));
+            .await
+        {
+            Ok(v) => Ok(v.status_code() == 200),
+            Err(e) => Err(ElasticError::Response(e.to_string())),
         }
-        let res = res.unwrap();
-        Ok(res.status_code() == 200)
     }
 
     pub async fn recreate<T>(&self, index: &str, json: T) -> Result<bool, ElasticError>
@@ -460,9 +412,9 @@ impl IndicesApi<'_> {
         T: Serialize,
     {
         if self.api.indices().exists(index).await.is_ok() {
-            let _ = self.api.indices().delete(index).await?;
+            self.api.indices().delete(index).await?;
         }
-        Ok(self.api.indices().create(index, json).await?)
+        self.api.indices().create(index, json).await
     }
 }
 
@@ -506,7 +458,7 @@ pub struct UpdateApi<'a> {
 }
 
 impl UpdateApi<'_> {
-    pub fn new(api: &ElasticApi) -> UpdateApi {
+    pub fn new(api: &ElasticApi) -> UpdateApi<'_> {
         UpdateApi { api }
     }
 }
@@ -519,22 +471,21 @@ impl UpdateApi<'_> {
         source: T,
         refresh: bool,
     ) -> Result<(), ElasticError> {
-        let res = self
+        let res = match self
             .api
             .client
             .update(UpdateParts::IndexId(index, id))
             .refresh(bool_to_refresh(refresh))
             .body(json!({ "doc": source }))
             .send()
-            .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.unwrap_err().to_string()));
-        }
-        let code = res.as_ref().unwrap().status_code();
-        if code == 404 {
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => return Err(ElasticError::Response(e.to_string())),
+        };
+        if res.status_code() == 404 {
             return Err(ElasticError::NotFound(format!("not found entity: {}", id)));
         }
-        let res = res.unwrap();
         if res.status_code() != 200 {
             return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
         }
@@ -547,7 +498,7 @@ pub struct BulkApi<'a> {
 }
 
 impl BulkApi<'_> {
-    pub fn new(api: &ElasticApi) -> BulkApi {
+    pub fn new(api: &ElasticApi) -> BulkApi<'_> {
         BulkApi { api }
     }
 }
@@ -558,10 +509,10 @@ impl BulkApi<'_> {
         sources: Vec<T>,
         refresh: bool,
     ) -> Result<Value, ElasticError> {
-        let mut body: Vec<JsonBody<_>> = Vec::with_capacity(4);
-        for source in sources {
-            body.push(json!(source).into())
-        }
+        let body: Vec<JsonBody<_>> = sources
+            .into_iter()
+            .map(|source| json!(source).into())
+            .collect();
 
         parse_response(
             self.api
@@ -572,35 +523,25 @@ impl BulkApi<'_> {
                 .send()
                 .await,
         )
-            .await
-        // let res = client.bulk(BulkParts::None).body(body).send().await;
-        // if res.is_err() {
-        //     return Err(ElasticError::Response(res.err().unwrap().to_string()));
-        // }
-        //
-        // return Ok(res.unwrap());
+        .await
     }
     pub async fn insert_index<T: serde::Serialize>(
         &self,
         index: &str,
         sources: Vec<T>,
     ) -> Result<Response, ElasticError> {
-        let mut body: Vec<JsonBody<_>> = Vec::with_capacity(4);
+        let mut body: Vec<JsonBody<_>> = Vec::with_capacity(sources.len() * 2);
         for source in sources {
             body.push(json!({"index": {}}).into());
             body.push(json!(source).into())
         }
-        let res = self
-            .api
+        self.api
             .client
             .bulk(BulkParts::Index(index))
             .body(body)
             .send()
-            .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.err().unwrap().to_string()));
-        }
-        return Ok(res.unwrap());
+            .await
+            .map_err(|e| ElasticError::Response(e.to_string()))
     }
     pub async fn insert_index_by_id<T: serde::Serialize>(
         &self,
@@ -609,34 +550,46 @@ impl BulkApi<'_> {
         source: T,
         refresh: bool,
     ) -> Result<Response, ElasticError> {
-        let mut body: Vec<JsonBody<_>> = Vec::with_capacity(4);
-        body.push(json!({"index": {"_id":id}}).into());
-        body.push(json!(source).into());
-
-        let res = self
-            .api
+        let body: Vec<JsonBody<_>> =
+            vec![json!({"index": {"_id":id}}).into(), json!(source).into()];
+        self.api
             .client
             .bulk(BulkParts::Index(index))
             .body(body)
             .refresh(bool_to_refresh(refresh))
             .send()
-            .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.err().unwrap().to_string()));
-        }
-        return Ok(res.unwrap());
+            .await
+            .map_err(|e| ElasticError::Response(e.to_string()))
     }
 }
 
-/// https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-index_.html
+/// <https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-index_.html>
 pub struct IndexApi<'a> {
     api: &'a ElasticApi,
 }
 
 impl IndexApi<'_> {
-    pub fn new(api: &ElasticApi) -> IndexApi {
+    pub fn new(api: &ElasticApi) -> IndexApi<'_> {
         IndexApi { api }
     }
+}
+
+/// 書き込み系 API の応答を確かめる。404 は `NotFound`、200/201 以外は本文つきの `Response` にする
+async fn check_written(
+    res: Result<Response, Error>,
+    not_found: impl FnOnce() -> String,
+) -> Result<Response, ElasticError> {
+    let res = match res {
+        Ok(v) => v,
+        Err(e) => return Err(ElasticError::Response(e.to_string())),
+    };
+    if res.status_code() == 404 {
+        return Err(ElasticError::NotFound(not_found()));
+    }
+    if res.status_code() != 200 && res.status_code() != 201 {
+        return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
+    }
+    Ok(res)
 }
 
 impl IndexApi<'_> {
@@ -654,18 +607,7 @@ impl IndexApi<'_> {
             .body(source)
             .send()
             .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.unwrap_err().to_string()));
-        }
-        let code = res.as_ref().unwrap().status_code();
-        if code == 404 {
-            return Err(ElasticError::NotFound(format!("not found entity")));
-        }
-        let res = res.unwrap();
-        // println!("status: {}",code);
-        if res.status_code() != 200 && res.status_code() != 201 {
-            return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
-        }
+        check_written(res, || "not found entity".to_string()).await?;
         Ok(())
     }
     pub async fn doc<T: serde::Serialize>(
@@ -683,29 +625,18 @@ impl IndexApi<'_> {
             .body(source)
             .send()
             .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.unwrap_err().to_string()));
-        }
-        let code = res.as_ref().unwrap().status_code();
-        if code == 404 {
-            return Err(ElasticError::NotFound(format!("not found entity: {}", id)));
-        }
-        let res = res.unwrap();
-        // println!("status: {}",code);
-        if res.status_code() != 200 && res.status_code() != 201 {
-            return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
-        }
+        check_written(res, || format!("not found entity: {}", id)).await?;
         Ok(())
     }
 }
 
-/// https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-update-by-query.html
+/// <https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-update-by-query.html>
 pub struct UpdateByQuery<'a> {
     api: &'a ElasticApi,
 }
 
 impl UpdateByQuery<'_> {
-    pub fn new(api: &ElasticApi) -> UpdateByQuery {
+    pub fn new(api: &ElasticApi) -> UpdateByQuery<'_> {
         UpdateByQuery { api }
     }
 }
@@ -717,22 +648,21 @@ impl UpdateByQuery<'_> {
         query_builder: &QueryBuilder,
         refresh: bool,
     ) -> Result<(), ElasticError> {
-        let res = self
+        let res = match self
             .api
             .client
             .update_by_query(UpdateByQueryParts::Index(&[index]))
             .refresh(refresh)
             .body(query_builder.build())
             .send()
-            .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.unwrap_err().to_string()));
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => return Err(ElasticError::Response(e.to_string())),
+        };
+        if res.status_code() == 404 {
+            return Err(ElasticError::NotFound("not found entity".to_string()));
         }
-        let code = res.as_ref().unwrap().status_code();
-        if code == 404 {
-            return Err(ElasticError::NotFound(format!("not found entity")));
-        }
-        let res = res.unwrap();
         if res.status_code() != 200 {
             return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
         }
@@ -740,13 +670,13 @@ impl UpdateByQuery<'_> {
     }
 }
 
-/// https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-delete-by-query.html
+/// <https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-delete-by-query.html>
 pub struct DeleteByQueryApi<'a> {
     api: &'a ElasticApi,
 }
 
 impl DeleteByQueryApi<'_> {
-    pub fn new(api: &ElasticApi) -> DeleteByQueryApi {
+    pub fn new(api: &ElasticApi) -> DeleteByQueryApi<'_> {
         DeleteByQueryApi { api }
     }
 }
@@ -766,29 +696,18 @@ impl DeleteByQueryApi<'_> {
             .refresh(refresh)
             .send()
             .await;
-        if res.is_err() {
-            return Err(ElasticError::Response(res.unwrap_err().to_string()));
-        }
-        let code = res.as_ref().unwrap().status_code();
-        if code == 404 {
-            return Err(ElasticError::NotFound(format!("not found index")));
-        }
-        let res = res.unwrap();
-        // println!("status: {}",code);
-        if res.status_code() != 200 && res.status_code() != 201 {
-            return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
-        }
+        check_written(res, || "not found index".to_string()).await?;
         Ok(())
     }
 }
 
-/// https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-delete-by-query.html
+/// <https://www.elastic.co/guide/en/elasticsearch/reference/current/index-lifecycle-management-api.html>
 pub struct IlmApi<'a> {
     api: &'a ElasticApi,
 }
 
 impl IlmApi<'_> {
-    pub fn new(api: &ElasticApi) -> IlmApi {
+    pub fn new(api: &ElasticApi) -> IlmApi<'_> {
         IlmApi { api }
     }
 }
@@ -802,30 +721,19 @@ impl IlmApi<'_> {
         &self,
         ilm_name: &str,
         value: T,
-    ) -> Result<bool, ElasticError>
-    {
-        let res = match self
+    ) -> Result<bool, ElasticError> {
+        let res = self
             .api
             .client
             .ilm()
             .put_lifecycle(IlmPutLifecycleParts::Policy(ilm_name))
             .body(value)
             .send()
-            .await {
-            Ok(v) => v,
-            Err(e) => { return Err(ElasticError::Response(e.to_string())) }
-        };
-
-        let code = res.status_code();
-        if code == 404 {
-            return Err(ElasticError::NotFound("not found ILM".to_string()));
-        }
-        if res.status_code() != 200 && res.status_code() != 201 {
-            return Err(ElasticError::Response(res.text().await.unwrap_or_default()));
-        }
+            .await;
+        let res = check_written(res, || "not found ILM".to_string()).await?;
         match res.json::<Acknowledged>().await {
-            Ok(v) => { Ok(v.acknowledged) }
-            Err(_) => { Ok(false) }
+            Ok(v) => Ok(v.acknowledged),
+            Err(_) => Ok(false),
         }
     }
 }
