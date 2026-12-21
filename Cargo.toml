@@ -10,8 +10,6 @@ license = "MIT"
 [dependencies]
 dotenv = "0.15"
 elasticsearch = "8.19.0-alpha.1"
-#elastic-query-builder = { path="../elastic-query-builder" }
-#elastic-parser = { path="../elastic-parser" }
 elastic-query-builder = "0.1.39"
 elastic-parser = "0.1.15"
 
@@ -20,4 +18,6 @@ serde_json = "~1"
 
 [dev-dependencies]
 tokio = { version = "~1", features = ["full"] }
+# 実物では起こしにくい応答をモックサーバで返してテストするため
+wiremock = "0.6"
 
