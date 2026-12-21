@@ -4,8 +4,12 @@ version = "0.3.0"
 edition = "2021"
 
 authors = ["uiuifree"]
-description = "My ElasticSearch Util"
+description = "Elasticsearch の検索・取得・登録・インデックス操作を短く書ける薄いラッパー"
 license = "MIT"
+repository = "https://github.com/uiuifree/uiuifree-elastic"
+readme = "README.md"
+keywords = ["elasticsearch", "elastic", "search"]
+categories = ["database", "api-bindings"]
 
 [dependencies]
 dotenv = "0.15"
